@@ -50,13 +50,9 @@
 
     <!-- API KEY -->
     <section id="tab-api" class="space-y-3">
-      <div class="panel rounded-3xl p-4 space-y-2">
+      <div class="panel rounded-3xl p-4">
         <h2 class="text-sm"><i class="fas fa-key text-pink-500"></i> API KEY</h2>
-        <label class="text-[11px] text-slate-500">Download API endpoint (server URL)</label>
-        <div class="flex gap-2">
-          <input id="endpoint" class="inp" placeholder="https://your-server.com/api/download">
-          <button onclick="saveEndpoint()" class="btn bg-indigo-600">Save</button>
-        </div>
+        <p class="text-[11px] text-slate-500 mt-1">প্রতিটি প্ল্যাটফর্মে থার্ড-পার্টি সার্ভারের API URL ও (থাকলে) key বসান। URL-এ <b>{url}</b> লিখলে ইউজারের লিংক ওই জায়গায় বসবে, <b>{key}</b> লিখলে key বসবে। না লিখলে ?url=...&amp;apikey=... নিজে থেকে যোগ হবে। RapidAPI হলে key হেডারে যাবে।</p>
       </div>
       <div id="api-list" class="space-y-3"></div>
     </section>
@@ -143,18 +139,19 @@ function tab(t) {
 
 // ---------- API keys ----------
 function renderApis() {
-  if (document.activeElement && document.activeElement.classList.contains('inp') && !document.activeElement.disabled && document.activeElement.id !== 'endpoint') return;
-  if (document.activeElement.id !== 'endpoint') $('endpoint').value = CFG.endpoint || '';
+  const ae = document.activeElement;
+  if (ae && ae.classList && ae.classList.contains('inp') && !ae.disabled && $('api-list').contains(ae)) return;
   $('api-list').innerHTML = PLATFORMS.map(p => {
-    const d = CFG[p.id] || {}, has = !!d.key, lk = !!d.locked;
+    const d = CFG[p.id] || {}, has = !!(d.url || d.key), lk = !!d.locked;
     return `<div class="panel rounded-3xl p-4 space-y-2">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2"><span class="w-9 h-9 rounded-xl flex items-center justify-center text-white" style="background:${p.color}"><i class="${p.icon}"></i></span>
         <span class="text-sm">${p.name}</span></div>
-        <span class="text-[10px] ${has ? 'text-emerald-600' : 'text-slate-400'}">${has ? (lk ? 'Locked' : 'Active') : 'No key'}</span>
+        <span class="text-[10px] ${has ? 'text-emerald-600' : 'text-slate-400'}">${has ? (lk ? 'Locked' : 'Active') : 'Not set'}</span>
       </div>
+      <input id="u-${p.id}" type="url" class="inp" placeholder="API URL  (https://...?url={url})" value="${esc(d.url || '')}" ${lk ? 'disabled' : ''}>
       <div class="flex gap-2">
-        <input id="k-${p.id}" type="password" class="inp" placeholder="Paste ${p.name} API key" value="${esc(d.key || '')}" ${lk ? 'disabled' : ''}>
+        <input id="k-${p.id}" type="password" class="inp" placeholder="API key (optional)" value="${esc(d.key || '')}" ${lk ? 'disabled' : ''}>
         <button onclick="eye('${p.id}')" class="btn bg-slate-400" title="Show"><i class="fas fa-eye"></i></button>
       </div>
       <div class="grid grid-cols-3 gap-2">
@@ -166,15 +163,10 @@ function renderApis() {
 }
 function eye(p) { const i = $('k-' + p); i.type = i.type === 'password' ? 'text' : 'password'; }
 const cfgRef = () => db.collection('config').doc('apis');
-async function saveEndpoint() {
-  const v = $('endpoint').value.trim();
-  if (!/^https?:\/\//.test(v)) return toast('Enter a valid URL starting with https://', 'error');
-  try { await cfgRef().set({ endpoint: v }, { merge: true }); toast('Endpoint saved.', 'success'); } catch (e) { toast(e.message, 'error'); }
-}
 async function saveKey(p) {
-  const v = $('k-' + p).value.trim();
-  if (!v) return toast('Paste an API key first.', 'error');
-  try { await cfgRef().set({ [p]: { key: v, locked: !!(CFG[p] && CFG[p].locked) } }, { merge: true }); toast(p + ' key saved.', 'success'); } catch (e) { toast(e.message, 'error'); }
+  const url = $('u-' + p).value.trim(), key = $('k-' + p).value.trim();
+  if (!/^https?:\/\//.test(url)) return toast('Enter a valid API URL starting with https://', 'error');
+  try { await cfgRef().set({ [p]: { url, key, locked: !!(CFG[p] && CFG[p].locked) } }, { merge: true }); toast(p + ' saved.', 'success'); } catch (e) { toast(e.message, 'error'); }
 }
 async function toggleLock(p) {
   const lk = !!(CFG[p] && CFG[p].locked);
@@ -182,8 +174,8 @@ async function toggleLock(p) {
 }
 async function delKey(p) {
   if (CFG[p] && CFG[p].locked) return toast('Unlock first.', 'error');
-  if (!confirm('Delete the ' + p + ' API key?')) return;
-  try { await cfgRef().set({ [p]: FV.delete() }, { merge: true }); toast('Key deleted.', 'success'); } catch (e) { toast(e.message, 'error'); }
+  if (!confirm('Delete the ' + p + ' API settings?')) return;
+  try { await cfgRef().set({ [p]: FV.delete() }, { merge: true }); toast('Deleted.', 'success'); } catch (e) { toast(e.message, 'error'); }
 }
 
 // ---------- ads ----------
