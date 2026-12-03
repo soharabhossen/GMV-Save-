@@ -198,7 +198,7 @@
 
 <script>
 // এখানে আপনার Download API URL বসান
-const API_URL = '';/api/download যেমন: 'https://your-server.com/api/download'
+const API_URL = '';      // যেমন: 'https://your-server.com/api/download'
 const AUTO_PASTE = true; // প্ল্যাটফর্ম বাছাই করলে ক্লিপবোর্ড থেকে লিংক অটো-পেস্ট
 
 let selectedPlatform = null, currentMedia = null, toastTimer = null;
@@ -405,5 +405,108 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     } catch (e) {}
   });
 }
-</script>"app-config.js"></script></body>
+<!-- ========= GMV Save: Firebase ADD-ON =========
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ====== এখানে আপনার Firebase কনফিগ বসান (অ্যাডমিন অ্যাপের মতোই) ======
+const firebaseConfig = {
+  apiKey: "AIzaSyDRGSq4II6EZR6VQxJrkIe0X_La1e9wC4I",
+  authDomain: "gmvsave.firebaseapp.com",
+  projectId: "gmvsave",
+  appId: "1:334444715784:web:7c4098d90b0c85e1e296bd"
+};
+// ==================================================================
+
+firebase.initializeApp(firebaseConfig);
+const gdb = firebase.firestore();
+let CFG = {}, ADS = [];
+gdb.collection('config').doc('apis').onSnapshot(s => { CFG = s.data() || {}; }, () => {});
+gdb.collection('ads').where('active', '==', true).onSnapshot(s => { ADS = s.docs.map(d => d.data()); }, () => {});
+
+// ---------- Ad popup ----------
+document.body.insertAdjacentHTML('beforeend', `
+<div id="ad-modal" class="hidden fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-3xl w-full max-w-lg p-4 space-y-3">
+    <div class="flex justify-between items-center text-xs text-slate-500"><span>Advertisement</span><span id="ad-count"></span></div>
+    <iframe id="ad-frame" class="w-full rounded-2xl border border-slate-200 bg-slate-50" style="height:50vh" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+    <a id="ad-open" target="_blank" rel="noopener" class="block text-center text-xs text-indigo-600 underline">Open ad in new tab</a>
+    <button id="ad-continue" disabled class="w-full py-3 rounded-2xl text-white text-sm bg-gradient-to-r from-indigo-600 to-pink-600 disabled:opacity-40">Continue</button>
+  </div>
+</div>`);
+
+function showAd(platform) {
+  return new Promise(resolve => {
+    const list = ADS.filter(a => a.platform === 'all' || a.platform === platform);
+    if (!list.length) return resolve();
+    const n = Number(localStorage.getItem('gmv_ad_idx') || 0);
+    const ad = list[n % list.length];
+    try { localStorage.setItem('gmv_ad_idx', String(n + 1)); } catch (e) {}
+    const m = document.getElementById('ad-modal'), btn = document.getElementById('ad-continue'), cnt = document.getElementById('ad-count');
+    document.getElementById('ad-frame').src = ad.link;
+    document.getElementById('ad-open').href = ad.link;
+    m.classList.remove('hidden');
+    let s = 5; btn.disabled = true; cnt.textContent = s + 's';
+    const t = setInterval(() => {
+      s--; cnt.textContent = s > 0 ? s + 's' : '';
+      if (s <= 0) { clearInterval(t); btn.disabled = false; }
+    }, 1000);
+    btn.onclick = () => {
+      clearInterval(t); m.classList.add('hidden');
+      document.getElementById('ad-frame').src = 'about:blank';
+      resolve();
+    };
+  });
+}
+
+// ---------- নতুন download (পুরোনোটিকে বদলে দেয়) ----------
+async function triggerDownload(quality) {
+  if (!currentMedia) return showToast('Fetch a media link first.', 'error');
+  const p = currentMedia.platform.toLowerCase();
+  const api = (CFG.endpoint || '').trim();
+  const key = CFG[p] && CFG[p].key;
+  if (!api || !key) return showToast('This platform is not available right now.', 'error');
+
+  await showAd(p);   // আগে বিজ্ঞাপন, তারপর ডাউনলোড
+
+  const box = $('progress'), bar = $('dl-bar'), pct = $('dl-pct');
+  box.classList.remove('hidden'); bar.style.width = '5%'; pct.textContent = '5%';
+  $('dl-title').textContent = 'Preparing ' + quality + '…';
+  try {
+    const res = await fetch(api + (api.includes('?') ? '&' : '?') +
+      'url=' + encodeURIComponent(currentMedia.url) +
+      '&quality=' + encodeURIComponent(quality) +
+      '&platform=' + encodeURIComponent(p) +
+      '&apikey=' + encodeURIComponent(key));
+    if (!res.ok) throw new Error('Server error ' + res.status);
+    bar.style.width = '50%'; pct.textContent = '50%';
+    const ct = res.headers.get('content-type') || '';
+    let href;
+    if (ct.includes('application/json')) {
+      const d = await res.json();
+      href = d.download_url || d.url;
+      if (!href) throw new Error('No download link returned');
+    } else {
+      href = URL.createObjectURL(await res.blob());
+    }
+    bar.style.width = '100%'; pct.textContent = '100%';
+    const a = document.createElement('a');
+    a.href = href; a.download = (currentMedia.title || 'media').replace(/[^\w\- ]+/g, '').slice(0, 60) + '.mp4';
+    a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    const files = load('gmv_saved', []);
+    files.unshift({ title: currentMedia.title, platform: currentMedia.platform, img: currentMedia.img, quality, time: new Date().toLocaleString() });
+    save('gmv_saved', files.slice(0, 50)); loadSavedFilesUI();
+    $('dl-title').textContent = 'Download started';
+    showToast('Download started (' + quality + ').', 'success');
+  } catch (e) {
+    $('dl-title').textContent = 'Download failed';
+    showToast('Download failed: ' + e.message, 'error');
+  }
+  setTimeout(() => box.classList.add('hidden'), 3000);
+}
+</script>
+
+</script>
+</body>
 </html>
