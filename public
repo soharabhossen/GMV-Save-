@@ -86,18 +86,7 @@
         <div class="p-4 space-y-3">
           <h3 id="preview-title" class="text-sm text-slate-900 line-clamp-2"></h3>
           <h4 class="text-xs text-slate-500 border-b border-slate-200 pb-2"><i class="fas fa-layer-group text-pink-500"></i> Select resolution</h4>
-          <div class="card rounded-2xl p-3 flex items-center justify-between">
-            <div><div class="text-sm text-slate-900">4K Ultra HD</div><div class="text-[11px] text-slate-500">2160p</div></div>
-            <button onclick="triggerDownload('4K')" class="px-4 py-2 bg-gradient-to-r from-amber-500 to-red-600 text-white text-xs rounded-xl active:scale-95"><i class="fas fa-download"></i> 4K</button>
-          </div>
-          <div class="card rounded-2xl p-3 flex items-center justify-between">
-            <div><div class="text-sm text-slate-900">1080p Full HD</div><div class="text-[11px] text-slate-500">Standard high quality</div></div>
-            <button onclick="triggerDownload('1080p')" class="px-4 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs rounded-xl active:scale-95"><i class="fas fa-download"></i> 1080p</button>
-          </div>
-          <div class="card rounded-2xl p-3 flex items-center justify-between">
-            <div><div class="text-sm text-slate-900">720p HD</div><div class="text-[11px] text-slate-500">Fast download</div></div>
-            <button onclick="triggerDownload('720p')" class="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 text-white text-xs rounded-xl active:scale-95"><i class="fas fa-download"></i> 720p</button>
-          </div>
+          <div id="formats" class="space-y-3"></div>
         </div>
       </div>
 
@@ -169,7 +158,7 @@ function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); 
 function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
 
 // ---------- Firebase (কোনো সমস্যা হলেও বাকি অ্যাপ চলবে) ----------
-function updateDots() { PLATFORMS.forEach(p => $('dot-' + p).classList.toggle('hidden', !(CFG[p] && CFG[p].key))); }
+function updateDots() { PLATFORMS.forEach(p => $('dot-' + p).classList.toggle('hidden', !(CFG[p] && CFG[p].url))); }
 function initFirebase() {
   try {
     if (typeof firebase === 'undefined') throw new Error('Firebase library did not load (check internet)');
@@ -234,43 +223,95 @@ function showToast(msg, type = 'info') {
 }
 function hideToast() { $('toast').classList.add('hidden'); }
 
+// ---------- থার্ড-পার্টি সার্ভারে রিকোয়েস্ট ----------
+function buildReq(cfg, link) {
+  let u = cfg.url.trim(); const key = cfg.key || '', headers = {};
+  const rapid = /rapidapi\.com/i.test(u);
+  if (u.includes('{url}')) u = u.replace(/\{url\}/g, encodeURIComponent(link)).replace(/\{key\}/g, encodeURIComponent(key));
+  else u += (u.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(link) + (key && !rapid ? '&apikey=' + encodeURIComponent(key) : '');
+  if (rapid) { headers['x-rapidapi-key'] = key; headers['x-rapidapi-host'] = new URL(u).hostname; }
+  return { u, headers };
+}
+
+// ---------- যেকোনো JSON উত্তর থেকে title / thumbnail / ডাউনলোড লিংক খুঁজে বের করা ----------
+function parseMedia(data) {
+  let title = '', thumb = '';
+  const cands = [], photos = [];
+  const URLISH = /^https?:\/\//i, IMG_KEY = /thumb|cover|image|img|avatar|poster|picture|icon|preview|music|author|photo|slide/i;
+  (function walk(o, k, par, depth) {
+    if (o == null || depth > 8) return;
+    if (typeof o === 'string') {
+      if (!URLISH.test(o)) { if (!title && /^(title|caption|desc|description|text)$/i.test(k) && o.trim().length > 1) title = o.trim(); return; }
+      if (IMG_KEY.test(k)) {
+        if (Array.isArray(par) && /image|photo|picture|slide/i.test(k) && !/thumb|cover|avatar/i.test(k)) photos.push(o);
+        else if (!thumb && /thumb|cover|image|poster|preview|picture/i.test(k) && !/avatar|author|music/i.test(k)) thumb = o;
+        return;
+      }
+      if (/url|link|src|play|download|hd|sd|nowm|video|audio|file/i.test(k)) cands.push({ url: o, key: k, par });
+      return;
+    }
+    if (Array.isArray(o)) { o.forEach(x => walk(x, k, o, depth + 1)); return; }
+    for (const kk in o) walk(o[kk], kk, o, depth + 1);
+  })(data, '', null, 0);
+
+  const map = { hd: 'HD', hdplay: 'HD', sd: 'SD', play: 'Standard', wmplay: 'With watermark', nowm: 'No watermark', nowatermark: 'No watermark', watermark: 'With watermark', audio: 'Audio' };
+  const label = c => {
+    const p = c.par && !Array.isArray(c.par) ? c.par : {};
+    for (const k of ['quality', 'qualityLabel', 'resolution', 'label', 'format_note', 'format']) {
+      if (typeof p[k] === 'string' || typeof p[k] === 'number') { const v = String(p[k]).trim(); if (v) return /^\d+$/.test(v) ? v + 'p' : v; }
+    }
+    if (p.height) return p.height + 'p';
+    return map[c.key.toLowerCase()] || c.key;
+  };
+  const num = l => /4k/i.test(l) ? 2160 : (/(\d{3,4})/.exec(l) || [0, /hd/i.test(l) ? 720 : 0])[1] * 1;
+  const seen = new Set();
+  let formats = cands.filter(c => !seen.has(c.url) && seen.add(c.url)).map(c => ({ url: c.url, label: label(c) }));
+  if (!formats.length) formats = [...new Set(photos)].map((url, i) => ({ url, label: 'Photo ' + (i + 1) }));
+  formats.sort((a, b) => num(b.label) - num(a.label));
+  formats = formats.slice(0, 8).map(f => { let h = ''; try { h = new URL(f.url).hostname; } catch (e) {} return { ...f, sub: h }; });
+  return { title, thumb, formats };
+}
+
 async function processMediaLink() {
   const url = $('url-input').value.trim();
   if (!selectedPlatform) return showToast('Select a platform first.', 'error');
   if (!url) return showToast('Paste a media link first.', 'error');
   if (!validateLinkPlatform(url, selectedPlatform)) return showToast('This link is not a ' + selectedPlatform.toUpperCase() + ' link.', 'error');
+  const cfg = CFG[selectedPlatform];
+  if (!cfg || !cfg.url) return showToast('This platform is not available right now.', 'error');
 
   $('result').classList.add('hidden'); $('loading').classList.remove('hidden');
   const platform = selectedPlatform.toUpperCase();
   const ph = { youtube: 'FF0000', tiktok: 'FE2C55', instagram: 'd6249f', facebook: '1877F2' }[selectedPlatform];
-  let title = '', img = '';
   try {
-    if (selectedPlatform === 'youtube') {
-      const m = url.match(/(?:youtu\.be\/|v=|shorts\/)([\w-]{6,})/);
-      if (m) img = `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`;
-    }
-    if (selectedPlatform !== 'facebook') {
-      const api = selectedPlatform === 'tiktok' ? 'https://www.tiktok.com/oembed?url=' : 'https://noembed.com/embed?url=';
-      try {
-        const d = await (await fetch(api + encodeURIComponent(url))).json();
-        if (d.title) title = d.title;
-        if (d.thumbnail_url) img = d.thumbnail_url;
-      } catch (e) {}
-    }
-    title = title || platform + ' media';
+    const { u, headers } = buildReq(cfg, url);
+    let res;
+    try { res = await fetch(u, { headers }); } catch (e) { throw new Error('Could not reach the server (offline or blocked)'); }
+    if (!res.ok) throw new Error('Server error ' + res.status);
+    let data; try { data = await res.json(); } catch (e) { throw new Error('Server did not return JSON'); }
+    const m = parseMedia(data);
+    if (!m.formats.length) throw new Error('No download links found in the response');
+
+    let img = m.thumb;
+    if (!img && selectedPlatform === 'youtube') { const y = url.match(/(?:youtu\.be\/|v=|shorts\/)([\w-]{6,})/); if (y) img = `https://img.youtube.com/vi/${y[1]}/hqdefault.jpg`; }
     const fallback = `https://placehold.co/600x340/f1f5f9/${ph}?text=${platform}`;
     img = img || fallback;
-    currentMedia = { url, platform, title, img, time: new Date().toLocaleString() };
+    const title = m.title || platform + ' media';
+    currentMedia = { url, platform, title, img, formats: m.formats };
+
     const pi = $('preview-img');
     pi.onerror = () => { pi.onerror = null; pi.src = fallback; };
     pi.src = img;
     $('preview-title').textContent = title;
     $('preview-badge').textContent = platform;
+    $('formats').innerHTML = m.formats.map((f, i) => `<div class="card rounded-2xl p-3 flex items-center justify-between gap-2">
+      <div class="min-w-0"><div class="text-sm text-slate-900 truncate">${esc(f.label)}</div><div class="text-[11px] text-slate-500 truncate">${esc(f.sub)}</div></div>
+      <button onclick="triggerDownload(${i})" class="px-4 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs rounded-xl active:scale-95 shrink-0"><i class="fas fa-download"></i> Download</button></div>`).join('');
     $('loading').classList.add('hidden'); $('result').classList.remove('hidden');
-    showToast('Media fetched.', 'success');
+    showToast('Media found.', 'success');
   } catch (e) {
     $('loading').classList.add('hidden');
-    showToast('Could not fetch media. Try again.', 'error');
+    showToast(e.message || 'Could not fetch media. Try again.', 'error');
   }
 }
 
@@ -292,45 +333,20 @@ function showAd(platform) {
 }
 
 // ---------- download ----------
-async function triggerDownload(quality) {
-  if (!currentMedia) return showToast('Fetch a media link first.', 'error');
-  const p = currentMedia.platform.toLowerCase();
-  const api = (CFG.endpoint || '').trim();
-  const key = CFG[p] && CFG[p].key;
-  if (!api) return showToast('Download server is not set in the admin panel.', 'error');
-  if (!key) return showToast('No API key set for ' + currentMedia.platform + ' in the admin panel.', 'error');
+async function triggerDownload(i) {
+  if (!currentMedia || !currentMedia.formats[i]) return showToast('Fetch a media link first.', 'error');
+  const f = currentMedia.formats[i];
+  await showAd(currentMedia.platform.toLowerCase());   // আগে বিজ্ঞাপন, তারপর ডাউনলোড
 
-  await showAd(p);
+  const a = document.createElement('a');
+  a.href = f.url; a.download = (currentMedia.title || 'media').replace(/[^\w\- ]+/g, '').slice(0, 60);
+  a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
 
-  const box = $('progress'), bar = $('dl-bar'), pct = $('dl-pct');
-  box.classList.remove('hidden'); bar.style.width = '5%'; pct.textContent = '5%';
-  $('dl-title').textContent = 'Preparing ' + quality + '…';
-  try {
-    const res = await fetch(api + (api.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(currentMedia.url) + '&quality=' + encodeURIComponent(quality) + '&platform=' + encodeURIComponent(p) + '&apikey=' + encodeURIComponent(key));
-    if (!res.ok) throw new Error('Server error ' + res.status);
-    bar.style.width = '50%'; pct.textContent = '50%';
-    const ct = res.headers.get('content-type') || '';
-    let href;
-    if (ct.includes('application/json')) {
-      const d = await res.json();
-      href = d.download_url || d.url;
-      if (!href) throw new Error('No download link returned');
-    } else { href = URL.createObjectURL(await res.blob()); }
-    bar.style.width = '100%'; pct.textContent = '100%';
-    const a = document.createElement('a');
-    a.href = href; a.download = (currentMedia.title || 'media').replace(/[^\w\- ]+/g, '').slice(0, 60) + '.mp4';
-    a.target = '_blank'; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
-    const files = load('gmv_saved', []);
-    files.unshift({ title: currentMedia.title, platform: currentMedia.platform, img: currentMedia.img, quality, time: new Date().toLocaleString() });
-    save('gmv_saved', files.slice(0, 50)); loadSavedFilesUI();
-    $('dl-title').textContent = 'Download started';
-    showToast('Download started (' + quality + ').', 'success');
-  } catch (e) {
-    $('dl-title').textContent = 'Download failed';
-    showToast('Download failed: ' + e.message, 'error');
-  }
-  setTimeout(() => box.classList.add('hidden'), 3000);
+  const files = load('gmv_saved', []);
+  files.unshift({ title: currentMedia.title, platform: currentMedia.platform, img: currentMedia.img, quality: f.label, time: new Date().toLocaleString() });
+  save('gmv_saved', files.slice(0, 50)); loadSavedFilesUI();
+  showToast('Download started (' + f.label + ').', 'success');
 }
 
 function rowHTML(x, sub, extra) {
