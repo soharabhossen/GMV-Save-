@@ -1,91 +1,216 @@
 <!DOCTYPE html>
-<html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GMV Admin</title><meta name="robots" content="noindex">
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>GMV Save Admin</title>
+<meta name="theme-color" content="#4f46e5">
 <script src="https://cdn.tailwindcss.com"></script>
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;700&display=swap" rel="stylesheet">
-<style>body{font-family:'Hind Siliguri',sans-serif;background:#f8fafc}.in{width:100%;border:1px solid #e2e8f0;border-radius:12px;padding:10px;background:#fff;font-size:14px}
-.btn{padding:10px 14px;border-radius:12px;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(135deg,#6366f1,#ec4899)}
-.card{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:14px}.tab.on{background:#4f46e5;color:#fff}</style></head>
-<body class="max-w-lg mx-auto p-4">
-<div id="login" class="card mt-20 space-y-3">
-  <h1 class="text-xl font-bold">🔐 Admin Login</h1>
-  <input id="pw" type="password" class="in" placeholder="Password">
-  <button class="btn w-full" onclick="login()">Login</button><p id="lerr" class="text-red-500 text-sm"></p>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Playfair+Display:wght@600;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  * { -webkit-tap-highlight-color: transparent; }
+  body { font-family: 'Playfair Display', serif; font-weight: 600; background:#fff; color:#0f172a; padding-bottom: 90px; overflow-x:hidden; }
+  .panel { background:#fff; border:1px solid #e2e8f0; box-shadow:0 4px 18px rgba(15,23,42,.07); }
+  .card { background:#f8fafc; border:1px solid #e2e8f0; }
+  .brand { font-family:'Cinzel',serif; font-weight:900; }
+  .gradient-text { background:linear-gradient(135deg,#0ea5e9,#6366f1 50%,#ec4899); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+  .btn { padding:9px 12px; border-radius:12px; font-size:12px; color:#fff; }
+  .btn:active { transform:scale(.95); }
+  .btn:disabled { opacity:.4; }
+  .inp { width:100%; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; font-size:13px; outline:none; }
+  .inp:focus { border-color:#6366f1; }
+  .inp:disabled { background:#f1f5f9; color:#64748b; }
+  .nav-btn.active { color:#4f46e5; }
+</style>
+</head>
+<body>
+<div class="w-full max-w-lg mx-auto px-4 py-4">
+
+  <header class="text-center pt-2 pb-4">
+    <h1 class="brand text-3xl gradient-text">GMV Admin</h1>
+    <p class="text-[11px] text-slate-500">Control panel for GMV Save</p>
+  </header>
+
+  <div id="toast" class="hidden card rounded-2xl p-3 text-xs mb-3 border-l-4"></div>
+
+  <!-- LOGIN -->
+  <section id="view-login" class="panel rounded-3xl p-5 space-y-3">
+    <h2 class="text-sm text-center">Admin login</h2>
+    <input id="email" type="email" class="inp" placeholder="Admin email" autocomplete="username">
+    <input id="pass" type="password" class="inp" placeholder="Password" autocomplete="current-password">
+    <button id="btn-login" class="btn w-full bg-gradient-to-r from-indigo-600 to-pink-600 py-3 text-sm">Log in</button>
+  </section>
+
+  <!-- PANEL -->
+  <main id="view-panel" class="hidden space-y-4">
+
+    <!-- API KEY -->
+    <section id="tab-api" class="space-y-3">
+      <div class="panel rounded-3xl p-4 space-y-2">
+        <h2 class="text-sm"><i class="fas fa-key text-pink-500"></i> API KEY</h2>
+        <label class="text-[11px] text-slate-500">Download API endpoint (server URL)</label>
+        <div class="flex gap-2">
+          <input id="endpoint" class="inp" placeholder="https://your-server.com/api/download">
+          <button onclick="saveEndpoint()" class="btn bg-indigo-600">Save</button>
+        </div>
+      </div>
+      <div id="api-list" class="space-y-3"></div>
+    </section>
+
+    <!-- ADS -->
+    <section id="tab-ads" class="hidden space-y-3">
+      <div class="panel rounded-3xl p-4 space-y-2">
+        <h2 class="text-sm"><i class="fas fa-rectangle-ad text-pink-500"></i> ADS Set</h2>
+        <select id="ad-platform" class="inp">
+          <option value="all">All platforms</option>
+          <option value="facebook">Facebook</option>
+          <option value="tiktok">TikTok</option>
+          <option value="instagram">Instagram</option>
+          <option value="youtube">YouTube</option>
+        </select>
+        <input id="ad-link" type="url" class="inp" placeholder="Paste ad link (https://...)">
+        <button onclick="addAd()" class="btn w-full bg-gradient-to-r from-indigo-600 to-purple-600 py-3 text-sm"><i class="fas fa-plus"></i> Add ad</button>
+        <p class="text-[11px] text-slate-500">Ads rotate one by one: each download shows the next ad for that platform.</p>
+      </div>
+      <div id="ad-list" class="space-y-2"></div>
+    </section>
+
+  </main>
 </div>
 
-<div id="panel" class="hidden space-y-3">
-  <div class="flex gap-2 text-sm font-bold">
-    <button class="tab on flex-1 py-2 rounded-xl bg-white border" onclick="tab('keys')">API Keys</button>
-    <button class="tab flex-1 py-2 rounded-xl bg-white border" onclick="tab('ads')">Adset</button>
-    <button class="tab flex-1 py-2 rounded-xl bg-white border" onclick="tab('brand')">Command</button>
+<nav id="nav" class="hidden fixed bottom-0 left-0 right-0 max-w-lg mx-auto z-50 px-4 pb-3 pt-1">
+  <div class="panel rounded-2xl p-1.5 flex">
+    <button onclick="tab('api')" id="nav-api" class="nav-btn active flex-1 py-1.5 flex flex-col items-center text-slate-400"><i class="fas fa-key"></i><span class="text-[10px]">API KEY</span></button>
+    <button onclick="tab('ads')" id="nav-ads" class="nav-btn flex-1 py-1.5 flex flex-col items-center text-slate-400"><i class="fas fa-rectangle-ad"></i><span class="text-[10px]">ADS Set</span></button>
+    <button onclick="auth.signOut()" class="nav-btn flex-1 py-1.5 flex flex-col items-center text-slate-400"><i class="fas fa-right-from-bracket"></i><span class="text-[10px]">Logout</span></button>
   </div>
-  <div id="msg" class="hidden text-sm rounded-xl p-2 bg-emerald-50 text-emerald-700"></div>
-
-  <section id="t-keys" class="space-y-3"></section>
-
-  <section id="t-ads" class="hidden card space-y-3">
-    <label class="flex items-center gap-2 font-bold"><input type="checkbox" id="ad-on"> ডাউনলোডের আগে বিজ্ঞাপন দেখাও</label>
-    <div>কাউন্টডাউন (সেকেন্ড) <input id="ad-sec" type="number" min="1" max="30" class="in mt-1"></div>
-    <div id="ad-list" class="space-y-2"></div>
-    <button class="w-full py-2 border rounded-xl text-sm" onclick="addAd()">+ বিজ্ঞাপন যোগ করুন</button>
-    <button class="btn w-full" onclick="saveAds()">Save Ads</button>
-  </section>
-
-  <section id="t-brand" class="hidden card space-y-3">
-    <div>অ্যাপের নাম <input id="b-name" class="in mt-1"></div>
-    <div>ট্যাগলাইন <input id="b-tag" class="in mt-1"></div>
-    <div>প্রধান রঙ <input id="b-color" type="color" class="in mt-1 h-12"></div>
-    <div>ফন্ট <select id="b-font" class="in mt-1"></select></div>
-    <div id="b-preview" class="text-2xl text-center py-3 border rounded-xl">Preview Text</div>
-    <div>লোগো <input id="b-logo" type="file" accept="image/*" class="in mt-1"><img id="b-img" class="h-14 mt-2 rounded-full hidden"></div>
-    <button class="btn w-full" onclick="saveBrand()">Save Branding</button>
-  </section>
-</div>
+</nav>
 
 <script>
-const $=id=>document.getElementById(id), PL=['facebook','instagram','tiktok','youtube'];
-const FONTS=['Cinzel','Playfair Display','Poppins','Montserrat','Hind Siliguri','Lobster'];
-let T=sessionStorage.getItem('gmv_t')||'', CFG=null, logo='';
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(m,u,b){const r=await fetch('/api/admin/'+u,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+T},body:b?JSON.stringify(b):undefined});
-  const d=await r.json().catch(()=>({})); if(r.status===401){sessionStorage.removeItem('gmv_t');location.reload();} if(!r.ok)throw new Error(d.error||'Error'); return d;}
-function msg(t,ok=true){const m=$('msg');m.textContent=t;m.className='text-sm rounded-xl p-2 '+(ok?'bg-emerald-50 text-emerald-700':'bg-red-50 text-red-600');setTimeout(()=>m.classList.add('hidden'),3500);}
-async function login(){try{const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value})});
-  const d=await r.json(); if(!r.ok)throw new Error(d.error); T=d.token; sessionStorage.setItem('gmv_t',T); init();}catch(e){$('lerr').textContent=e.message;}}
-function tab(n){['keys','ads','brand'].forEach((t,i)=>{$('t-'+t).classList.toggle('hidden',t!==n);document.querySelectorAll('.tab')[i].classList.toggle('on',t===n);});}
+// ====== এখানে আপনার Firebase কনফিগ বসান (Project settings > Your apps) ======
+const firebaseConfig = {
+  apiKey: "AIzaSyDRGSq4II6EZR6VQxJrkIe0X_La1e9wC4I",
+  authDomain: "gmvsave.firebaseapp.com",
+  projectId: "gmvsave",
+  appId: "1:334444715784:web:7c4098d90b0c85e1e296bd"
+};
+// ==========================================================================
 
-async function init(){ try{CFG=await api('GET','config');}catch{return;}
-  $('login').classList.add('hidden'); $('panel').classList.remove('hidden');
-  renderKeys(); renderAds(); renderBrand(); }
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth(), db = firebase.firestore();
+const FV = firebase.firestore.FieldValue;
+const $ = id => document.getElementById(id);
+const PLATFORMS = [
+  { id:'facebook',  name:'Facebook',  icon:'fab fa-facebook-f', color:'#1877F2' },
+  { id:'tiktok',    name:'TikTok',    icon:'fab fa-tiktok',     color:'#000000' },
+  { id:'instagram', name:'Instagram', icon:'fab fa-instagram',  color:'#d6249f' },
+  { id:'youtube',   name:'YouTube',   icon:'fab fa-youtube',    color:'#FF0000' }
+];
+let CFG = {}, unsubs = [], tt;
+const esc = s => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
 
-function renderKeys(){ $('t-keys').innerHTML=PL.map(p=>{const k=CFG.keys[p];return `<div class="card space-y-2">
-  <div class="flex justify-between items-center"><b class="capitalize">${p}</b><span class="text-xs ${k.masked?'text-emerald-600':'text-slate-400'}">${k.masked||'সেট করা নেই'}</span></div>
-  <input id="ep-${p}" class="in" placeholder="API Endpoint URL" value="${esc(k.endpoint)}" ${k.locked?'disabled':''}>
-  <input id="k-${p}" type="password" class="in" placeholder="নতুন API Key (ফাঁকা = অপরিবর্তিত)" ${k.locked?'disabled':''}>
-  <div class="flex gap-2"><button class="btn flex-1" ${k.locked?'disabled style="opacity:.4"':''} onclick="saveKey('${p}')">Save</button>
-  <button class="flex-1 border rounded-xl text-sm font-bold" onclick="lockKey('${p}',${!k.locked})">${k.locked?'🔓 Unlock':'🔒 Lock'}</button></div></div>`;}).join('');}
-async function saveKey(p){try{await api('PUT','keys/'+p,{key:$('k-'+p).value,endpoint:$('ep-'+p).value});msg('Saved');CFG=await api('GET','config');renderKeys();}catch(e){msg(e.message,false);}}
-async function lockKey(p,l){try{await api('PUT','keys/'+p,{locked:l});CFG=await api('GET','config');renderKeys();}catch(e){msg(e.message,false);}}
+function toast(msg, type='info') {
+  const t = $('toast'), c = { success:'border-emerald-500', error:'border-red-500', info:'border-indigo-500' }[type];
+  t.className = 'card rounded-2xl p-3 text-xs mb-3 border-l-4 ' + c; t.textContent = msg;
+  clearTimeout(tt); tt = setTimeout(() => t.classList.add('hidden'), 3500);
+}
 
-let ADS=[];
-function renderAds(){ $('ad-on').checked=CFG.ads.enabled; $('ad-sec').value=CFG.ads.seconds; ADS=CFG.ads.links.slice(); drawAds(); }
-function drawAds(){ $('ad-list').innerHTML=ADS.map((a,i)=>`<div class="border rounded-xl p-2 space-y-1">
-  <input class="in" placeholder="শিরোনাম" value="${esc(a.title)}" oninput="ADS[${i}].title=this.value">
-  <input class="in" placeholder="বিজ্ঞাপনের লিঙ্ক https://..." value="${esc(a.url)}" oninput="ADS[${i}].url=this.value">
-  <input class="in" placeholder="ছবির লিঙ্ক (ঐচ্ছিক)" value="${esc(a.image)}" oninput="ADS[${i}].image=this.value">
-  <button class="text-red-500 text-xs" onclick="ADS.splice(${i},1);drawAds()">মুছুন</button></div>`).join(''); }
-function addAd(){ADS.push({title:'',url:'',image:''});drawAds();}
-async function saveAds(){try{await api('PUT','ads',{enabled:$('ad-on').checked,seconds:$('ad-sec').value,links:ADS});msg('Ads saved');}catch(e){msg(e.message,false);}}
+// ---------- auth ----------
+$('btn-login').onclick = async () => {
+  try { await auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value); }
+  catch (e) { toast('Login failed: ' + e.message, 'error'); }
+};
+auth.onAuthStateChanged(u => {
+  $('view-login').classList.toggle('hidden', !!u);
+  $('view-panel').classList.toggle('hidden', !u);
+  $('nav').classList.toggle('hidden', !u);
+  unsubs.forEach(f => f()); unsubs = [];
+  if (!u) return;
+  unsubs.push(db.collection('config').doc('apis').onSnapshot(s => { CFG = s.data() || {}; renderApis(); }, e => toast(e.message, 'error')));
+  unsubs.push(db.collection('ads').orderBy('createdAt', 'desc').onSnapshot(renderAds, e => toast(e.message, 'error')));
+});
 
-function renderBrand(){const b=CFG.brand; $('b-name').value=b.name; $('b-tag').value=b.tagline; $('b-color').value=b.primary; logo=b.logo||'';
-  $('b-font').innerHTML=FONTS.map(f=>`<option ${f===b.font?'selected':''}>${f}</option>`).join('');
-  if(logo){$('b-img').src=logo;$('b-img').classList.remove('hidden');} prev(); }
-function prev(){const f=$('b-font').value; if(!document.getElementById('fl-'+f)){const l=document.createElement('link');l.id='fl-'+f;l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+f.replace(/ /g,'+')+'&display=swap';document.head.appendChild(l);}
-  const p=$('b-preview');p.style.fontFamily="'"+f+"',serif";p.style.color=$('b-color').value;p.textContent=$('b-name').value||'Preview';}
-['b-font','b-color','b-name'].forEach(id=>document.addEventListener('input',e=>{if(e.target.id===id)prev();}));
-$('b-logo').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1.8e6)return msg('লোগো ১.৮MB এর কম হতে হবে',false);
-  const r=new FileReader();r.onload=()=>{logo=r.result;$('b-img').src=logo;$('b-img').classList.remove('hidden');};r.readAsDataURL(f);};
-async function saveBrand(){try{await api('PUT','brand',{name:$('b-name').value,tagline:$('b-tag').value,primary:$('b-color').value,font:$('b-font').value,logo});msg('Branding saved');}catch(e){msg(e.message,false);}}
+function tab(t) {
+  ['api','ads'].forEach(x => {
+    $('tab-' + x).classList.toggle('hidden', x !== t);
+    $('nav-' + x).classList.toggle('active', x === t);
+  });
+}
 
-if(T)init();
-</script></body></html>
+// ---------- API keys ----------
+function renderApis() {
+  if (document.activeElement && document.activeElement.classList.contains('inp') && !document.activeElement.disabled && document.activeElement.id !== 'endpoint') return;
+  if (document.activeElement.id !== 'endpoint') $('endpoint').value = CFG.endpoint || '';
+  $('api-list').innerHTML = PLATFORMS.map(p => {
+    const d = CFG[p.id] || {}, has = !!d.key, lk = !!d.locked;
+    return `<div class="panel rounded-3xl p-4 space-y-2">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2"><span class="w-9 h-9 rounded-xl flex items-center justify-center text-white" style="background:${p.color}"><i class="${p.icon}"></i></span>
+        <span class="text-sm">${p.name}</span></div>
+        <span class="text-[10px] ${has ? 'text-emerald-600' : 'text-slate-400'}">${has ? (lk ? 'Locked' : 'Active') : 'No key'}</span>
+      </div>
+      <div class="flex gap-2">
+        <input id="k-${p.id}" type="password" class="inp" placeholder="Paste ${p.name} API key" value="${esc(d.key || '')}" ${lk ? 'disabled' : ''}>
+        <button onclick="eye('${p.id}')" class="btn bg-slate-400" title="Show"><i class="fas fa-eye"></i></button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button onclick="saveKey('${p.id}')" class="btn bg-indigo-600" ${lk ? 'disabled' : ''}><i class="fas fa-floppy-disk"></i> ${has ? 'Change' : 'Save'}</button>
+        <button onclick="toggleLock('${p.id}')" class="btn bg-amber-500" ${has ? '' : 'disabled'}><i class="fas fa-${lk ? 'lock-open' : 'lock'}"></i> ${lk ? 'Unlock' : 'Lock'}</button>
+        <button onclick="delKey('${p.id}')" class="btn bg-red-500" ${has && !lk ? '' : 'disabled'}><i class="fas fa-trash"></i> Delete</button>
+      </div></div>`;
+  }).join('');
+}
+function eye(p) { const i = $('k-' + p); i.type = i.type === 'password' ? 'text' : 'password'; }
+const cfgRef = () => db.collection('config').doc('apis');
+async function saveEndpoint() {
+  const v = $('endpoint').value.trim();
+  if (!/^https?:\/\//.test(v)) return toast('Enter a valid URL starting with https://', 'error');
+  try { await cfgRef().set({ endpoint: v }, { merge: true }); toast('Endpoint saved.', 'success'); } catch (e) { toast(e.message, 'error'); }
+}
+async function saveKey(p) {
+  const v = $('k-' + p).value.trim();
+  if (!v) return toast('Paste an API key first.', 'error');
+  try { await cfgRef().set({ [p]: { key: v, locked: !!(CFG[p] && CFG[p].locked) } }, { merge: true }); toast(p + ' key saved.', 'success'); } catch (e) { toast(e.message, 'error'); }
+}
+async function toggleLock(p) {
+  const lk = !!(CFG[p] && CFG[p].locked);
+  try { await cfgRef().set({ [p]: { locked: !lk } }, { merge: true }); toast(lk ? 'Unlocked.' : 'Locked.', 'success'); } catch (e) { toast(e.message, 'error'); }
+}
+async function delKey(p) {
+  if (CFG[p] && CFG[p].locked) return toast('Unlock first.', 'error');
+  if (!confirm('Delete the ' + p + ' API key?')) return;
+  try { await cfgRef().set({ [p]: FV.delete() }, { merge: true }); toast('Key deleted.', 'success'); } catch (e) { toast(e.message, 'error'); }
+}
+
+// ---------- ads ----------
+async function addAd() {
+  const link = $('ad-link').value.trim(), platform = $('ad-platform').value;
+  if (!/^https?:\/\//.test(link)) return toast('Paste a valid ad link (https://...).', 'error');
+  try {
+    await db.collection('ads').add({ platform, link, active: true, createdAt: FV.serverTimestamp() });
+    $('ad-link').value = ''; toast('Ad added. It is live now.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+function renderAds(snap) {
+  $('ad-list').innerHTML = snap.empty ? '<p class="text-center text-xs text-slate-500 py-6">No ads yet.</p>' :
+    snap.docs.map(d => {
+      const a = d.data();
+      return `<div class="panel rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between"><span class="text-xs">${esc(a.platform === 'all' ? 'All platforms' : a.platform)}</span>
+        <span class="text-[10px] ${a.active ? 'text-emerald-600' : 'text-slate-400'}">${a.active ? 'On' : 'Off'}</span></div>
+        <div class="text-[11px] text-slate-500 break-all">${esc(a.link)}</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="toggleAd('${d.id}', ${!a.active})" class="btn bg-amber-500">${a.active ? 'Turn off' : 'Turn on'}</button>
+          <button onclick="delAd('${d.id}')" class="btn bg-red-500">Delete</button>
+        </div></div>`;
+    }).join('');
+}
+async function toggleAd(id, v) { try { await db.collection('ads').doc(id).update({ active: v }); } catch (e) { toast(e.message, 'error'); } }
+async function delAd(id) { if (confirm('Delete this ad?')) try { await db.collection('ads').doc(id).delete(); } catch (e) { toast(e.message, 'error'); } }
+</script>
+</body>
+</html>
